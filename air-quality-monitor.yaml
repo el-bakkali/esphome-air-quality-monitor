@@ -1,10 +1,11 @@
 # ============================================================================
-# ESPHome LVGL Air Quality Monitor - Optimized for NO PSRAM
+# ESPHome LVGL Air Quality Monitor - Optimized for NO PSRAM (V3)
 # ============================================================================
-# Device: ESP32-2432S028 (CYD - Cheap Yellow Display, 320×240, NO PSRAM)
+# Device: ESP32-2432S028 (320×240 display, NO PSRAM, ~520KB DRAM)
 # Sensors: SCD4x (CO2/Temp/Humidity) + SGP4x (VOC)
-# Use Case: 24/7 bedroom/room air quality monitoring
-# 
+# Use Case: 24/7 bedroom air quality monitoring
+# V3 Changes: Added Anti Burn-in switch for manual testing
+#
 # GitHub: https://github.com/el-bakkali/esphome-air-quality-monitor
 # 3D Case: https://www.printables.com/model/1586920-cyd-cheap-yellow-display-modular-mod-rear
 # ============================================================================
@@ -18,17 +19,19 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
-      # NO PSRAM - disable SPIRAM
-      CONFIG_SPIRAM_USE: "n"
-      CONFIG_ESP32_IRAM_AS_8BIT_ACCESSIBLE_MEMORY: "n"
-      # Size optimization for limited RAM
-      CONFIG_COMPILER_OPTIMIZATION_SIZE: "y"
+      CONFIG_SPIRAM_USE: n
     advanced:
       minimum_chip_revision: "3.1"
-      freertos_in_iram: false        # ~8 KB IRAM saved
-      ringbuf_in_iram: false          # ~1.5 KB IRAM saved
-      heap_in_iram: false             # ~4-6 KB IRAM saved
-      disable_libc_locks_in_iram: true  # ~1.3 KB IRAM saved
+      sram1_as_iram: true
+      flash_chip: generic
+
+# ============================================================================
+# GLOBALS - Display state tracking
+# ============================================================================
+globals:
+  - id: display_state
+    type: int
+    initial_value: '0'  # 0=active, 1=dimmed, 2=off
 
 # ============================================================================
 # DEBUG & MONITORING - Critical for NO PSRAM stability
@@ -70,7 +73,7 @@ wifi:
   reboot_timeout: 5min
   # AP mode fallback
   ap:
-    ssid: "Air-Quality-Monitor"
+    ssid: "Air-Sensor"
     password: !secret ap_password
 
 captive_portal:
@@ -137,23 +140,8 @@ light:
 display:
   - id: main_display
     platform: mipi_spi
-    model: esp32-2432S028
+    model: esp32-2432S028-9342
     spi_id: tft
-    cs_pin:
-      number: 15
-      ignore_strapping_warning: true
-    dc_pin:
-      number: 2
-      ignore_strapping_warning: true
-    data_rate: 40MHz
-    invert_colors: false
-    color_order: bgr
-    dimensions:
-      width: 320
-      height: 240
-    rotation: 180°
-    auto_clear_enabled: false
-    update_interval: never
 
 # ============================================================================
 # TOUCHSCREEN
@@ -174,9 +162,10 @@ touchscreen:
     transform:
       mirror_x: true
     on_touch:
+      - lambda: 'id(display_state) = 0;'
       - light.turn_on:
           id: backlight
-          brightness: 100%
+          brightness: !lambda 'return id(display_brightness).state / 100.0;'
       # Stop anti-burn-in if user touches screen
       - if:
           condition:
@@ -190,7 +179,7 @@ touchscreen:
 time:
   - platform: sntp
     id: sntp_time
-    timezone: Europe/London  # Change to your timezone
+    timezone: Europe/London
     # Update time every 6 hours for accuracy
     update_interval: 6h
     # Weekly maintenance reboot - cleaner than interval-based approach
@@ -200,6 +189,12 @@ time:
           - logger.log: "Scheduled weekly maintenance reboot"
           - delay: 5s
           - button.press: restart_button
+      # Nightly LCD burn-in prevention (2 AM for 15 minutes)
+      - cron: '0 0 2 * * *'  # Every day at 2:00 AM
+        then:
+          - switch.turn_on: switch_antiburn
+          - delay: 15min
+          - switch.turn_off: switch_antiburn
 
 # ============================================================================
 # SENSORS - Optimized with filtering for display stability
@@ -257,6 +252,16 @@ sensor:
                 level: ERROR
                 format: "CRITICAL: Loop time exceeded 1000ms: %.0f ms - consider restart"
                 args: ['x']
+    # NEW 2026.2.0: Minimum free heap since boot (memory high-water mark)
+    min_free:
+      id: min_free_heap
+      name: "Min Free Heap"
+      entity_category: diagnostic
+    # NEW 2026.2.0: Heap fragmentation % (now available on ESP32)
+    fragmentation:
+      id: heap_fragmentation
+      name: "Heap Fragmentation"
+      entity_category: diagnostic
 
   - platform: uptime
     id: uptime_sensor
@@ -359,7 +364,7 @@ sensor:
   # --- SGP4x VOC ---
   - platform: sgp4x
     i2c_id: bus_a
-    voc:
+    voc_index:
       id: voc_sensor
       name: "VOC Index"
       filters:
@@ -476,7 +481,7 @@ switch:
             - lvgl.widget.redraw:
             - light.turn_on:
                 id: backlight
-                brightness: 100%
+                brightness: !lambda 'return id(display_brightness).state / 100.0;'
 
 # ============================================================================
 # NUMBER - Adjustable settings from Home Assistant
@@ -495,9 +500,36 @@ number:
     optimistic: true
     on_value:
       then:
+        - lambda: 'id(display_state) = 0;'
         - light.turn_on:
             id: backlight
             brightness: !lambda 'return x / 100.0;'
+
+  - platform: template
+    name: "Short Idle"
+    id: short_idle_timeout
+    icon: mdi:timer-outline
+    min_value: 10
+    max_value: 600
+    step: 10
+    initial_value: 60
+    restore_value: true
+    unit_of_measurement: "s"
+    optimistic: true
+    entity_category: config
+
+  - platform: template
+    name: "Long Idle"
+    id: long_idle_timeout
+    icon: mdi:timer-off-outline
+    min_value: 30
+    max_value: 1800
+    step: 10
+    initial_value: 120
+    restore_value: true
+    unit_of_measurement: "s"
+    optimistic: true
+    entity_category: config
 
 # ============================================================================
 # LVGL CONFIGURATION - FLAT HIERARCHY FOR NO PSRAM
@@ -514,34 +546,17 @@ lvgl:
   # 25% buffer - optimal for NO PSRAM per ESPHome docs
   buffer_size: 25%
   # Solid background color (no gradients)
-  disp_bg_color: 0x303030
-
-  # Draw completion tracking for stability monitoring
-  on_draw_end:
-    - lambda: |-
-        // Track draw performance in debug builds
-        // Uncomment for debugging display issues:
-        // static uint32_t last_draw = 0;
-        // ESP_LOGD("lvgl", "Draw completed in %lu ms", millis() - last_draw);
-        // last_draw = millis();
+  # NOTE: 2026.4.0 deprecated `disp_bg_color` in favour of styling
+  # the new `bottom_layer` directly (LVGL v9 migration).
+  bottom_layer:
+    bg_color: 0x303030
+    bg_opa: COVER
+  rotation: 180°
 
   # Touch configuration
   touchscreens:
     - touchscreen_id: main_touchscreen
       long_press_time: 400ms
-
-  # Screen timeout - dim after 60s idle
-  on_idle:
-    - timeout: 60s
-      then:
-        - light.turn_on:
-            id: backlight
-            brightness: 50%
-    - timeout: 300s
-      then:
-        - light.turn_on:
-            id: backlight
-            brightness: 20%
 
   resume_on_input: true
 
@@ -680,10 +695,33 @@ lvgl:
             text_font: montserrat_24
             text_color: 0xB388FF
 
+        # ----- STATUS BAR (removed - empty labels show 'Text' by default) -----
+
 # ============================================================================
 # INTERVALS - Minimal for stability
 # ============================================================================
 interval:
+  # Display idle check - dims then turns off based on configurable timeouts
+  - interval: 1s
+    then:
+      - lambda: |-
+          uint32_t idle_ms = lv_disp_get_inactive_time(NULL);
+          float short_ms = id(short_idle_timeout).state * 1000;
+          float long_ms = id(long_idle_timeout).state * 1000;
+          
+          if (idle_ms > long_ms && id(display_state) != 2) {
+            // Long idle: turn off screen
+            id(display_state) = 2;
+            auto call = id(backlight).turn_off();
+            call.perform();
+          } else if (idle_ms > short_ms && idle_ms <= long_ms && id(display_state) != 1) {
+            // Short idle: dim screen
+            id(display_state) = 1;
+            auto call = id(backlight).turn_on();
+            call.set_brightness(0.5);
+            call.perform();
+          }
+
   # Clock update - once per minute
   - interval: 1min
     then:
@@ -700,21 +738,7 @@ interval:
           float heap = id(free_heap).state;
           float block = id(largest_free_block).state;
           float uptime_hrs = id(uptime_sensor).state / 3600.0;
-          ESP_LOGI("monitor", "Heap: %.0f, Block: %.0f, Uptime: %.1fh", 
-                   heap, block, uptime_hrs);
-
-  # Nightly LCD burn-in prevention (2 AM for 15 minutes)
-  # Exercises pixels to prevent image persistence on 24/7 display
-  - interval: 1h
-    then:
-      - if:
-          condition:
-            lambda: |-
-              auto time = id(sntp_time).now();
-              return time.is_valid() && 
-                     time.hour == 2 &&
-                     time.minute == 0;
-          then:
-            - switch.turn_on: switch_antiburn
-            - delay: 15min
-            - switch.turn_off: switch_antiburn
+          float min_heap = id(min_free_heap).state;
+          float frag = id(heap_fragmentation).state;
+          ESP_LOGI("monitor", "Heap: %.0f, MinHeap: %.0f, Block: %.0f, Frag: %.0f%%, Uptime: %.1fh", 
+                   heap, min_heap, block, frag, uptime_hrs);

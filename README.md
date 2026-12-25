@@ -1,237 +1,171 @@
-# 🌬️ ESPHome Air Quality Monitor
+# ESPHome air quality monitor
 
 <p align="center">
-  <img src="images/device-preview.png" alt="Air Quality Monitor Preview" width="400">
+  <img src="images/device-preview.png" alt="The finished monitor showing CO2, temperature, humidity and VOC readings" width="400">
 </p>
 
 <p align="center">
-  <a href="https://esphome.io/"><img src="https://img.shields.io/badge/ESPHome-2024.12+-blue?style=for-the-badge&logo=esphome" alt="ESPHome"></a>
-  <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-Integrated-41BDF5?style=for-the-badge&logo=home-assistant" alt="Home Assistant"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License"></a>
+  <a href="https://esphome.io/"><img src="https://img.shields.io/badge/ESPHome-2026.12+-blue?style=for-the-badge&logo=esphome" alt="ESPHome 2026.12 or newer"></a>
+  <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-Integrated-41BDF5?style=for-the-badge&logo=home-assistant" alt="Works with Home Assistant"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT license"></a>
 </p>
+
+This [ESPHome](https://esphome.io/) firmware turns a small touchscreen board into an air
+quality monitor. It shows CO2, temperature, humidity and a volatile organic compound (VOC)
+index, and sends the readings to Home Assistant. It runs on the ESP32-2432S028, known as the
+Cheap Yellow Display (CYD).
+
+## Parts
+
+| Part | What to choose | Link |
+|------|----------------|------|
+| Display board | ESP32-2432S028 with its four-wire cable. | [Board notes](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display) |
+| CO2 sensor | SCD41. Choose the purple board with two cable sockets. SCD40 also works. | [AliExpress](https://www.aliexpress.com/item/1005004251804879.html) |
+| VOC sensor | SGP40. Choose the purple board with two cable sockets. SGP41 also works. SGP30 does not. | [AliExpress](https://www.aliexpress.com/item/1005010374454394.html) |
+| I2C breakout | This splits the display's connection between both sensors. | [The Pi Hut](https://thepihut.com/products/qwiic-breakout) or [AliExpress](https://www.aliexpress.com/item/1005006532309806.html) |
+| Two Qwiic cables | Each needs a small white plug at both ends. | [The Pi Hut](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable) or [AliExpress](https://www.aliexpress.com/item/1005007059945345.html) |
+| Four header pins | You solder them onto the breakout. | Any supplier |
+| Case | 3D printed. | [Printables](https://www.printables.com/model/1586920-cyd-cheap-yellow-display-modular-mod-rear) |
+
+The product photos on the sensor listings may show a different version, so check the option
+you select. Qwiic is a name for a small four-wire I2C plug. I2C is a two-wire data connection
+that both sensors share.
+
+## Wiring
 
 <p align="center">
-  <strong>A beautiful, touchscreen air quality monitor built with ESPHome & LVGL</strong><br>
-  Optimized for the ESP32-2432S028 "Cheap Yellow Display" (CYD) with NO PSRAM
+  <a href="images/wiring.jpg"><img src="images/wiring.jpg" alt="The two sensors connected to the black breakout inside the rear of the case" width="600"></a>
 </p>
 
----
+The SGP40 is on the left, the SCD41 is at the top and the black breakout is below it. The
+loose white plug goes into the display. Select the photo to enlarge it.
 
-## ✨ Features
+1. Solder the four header pins onto the breakout.
+2. Plug the display's four-wire cable into the display socket marked CN1.
+3. Push the other ends of that cable onto the breakout pins, following this table:
 
-- **📊 Real-time Monitoring** — CO2, Temperature, Humidity, and VOC Index
-- **🎨 Modern LVGL UI** — Clean, dark-themed interface optimized for glanceability
-- **📱 Touch Controls** — Tap to wake, adjustable brightness
-- **🏠 Home Assistant Integration** — Full entity support with diagnostics
-- **💾 Memory Optimized** — Runs stable on ESP32 with only ~45-50KB LVGL footprint
-- **🔄 Anti Burn-in** — Automatic pixel exercising to prevent LCD image retention
-- **⏰ Auto Maintenance** — Weekly scheduled reboots for long-term stability
+   | Display CN1 pin | Breakout pin |
+   |-----------------|--------------|
+   | 3V3 | 3.3V |
+   | GND | GND |
+   | IO27 | SDA |
+   | IO22 | SCL |
 
-## 📷 Screenshots
+4. Run one Qwiic cable from each breakout socket to each sensor.
 
-| Main Display | Home Assistant |
-|:---:|:---:|
-| ![Main Display](images/main-display.png) | ![Home Assistant](images/home-assistant.png) |
+Wire colours differ between cables, so follow the labels on the boards.
 
-## 🛠️ Hardware Requirements
+## Install
 
-### Core Components
+1. Clone the repository and copy the secrets template:
 
-| Component | Model | Purpose |
-|-----------|-------|---------|
-| Display Board | **ESP32-2432S028** (CYD) | Main controller + 2.8" 320×240 TFT |
-| CO2 Sensor | **SCD40** or **SCD41** | CO2, Temperature, Humidity |
-| VOC Sensor | **SGP40** or **SGP41** | Volatile Organic Compounds Index |
+   ```bash
+   git clone https://github.com/el-bakkali/esphome-air-quality-monitor.git
+   cd esphome-air-quality-monitor
+   cp secrets.yaml.example secrets.yaml
+   ```
 
-### 3D Printed Case
+2. Fill in `secrets.yaml`:
 
-📦 **[Download the case on Printables](https://www.printables.com/model/1586920-cyd-cheap-yellow-display-modular-mod-rear)**
+   ```yaml
+   wifi_ssid: "YourWiFiNetwork"
+   wifi_password: "YourWiFiPassword"
+   api_encryption_key: "your-32-byte-base64-key"
+   ota_password: "your-ota-password"
+   ap_password: "fallback-ap-password"
+   ```
 
-The modular rear case design allows easy sensor integration and wall mounting.
+   Generate the encryption key on the [ESPHome API page](https://esphome.io/components/api/).
 
-### Wiring Diagram
+3. In `air-quality-monitor.yaml`, set your `timezone` and `altitude_compensation`.
+4. Connect the display by USB and flash it:
 
-```
-ESP32-2432S028 (CYD)          Sensors
-┌─────────────────────┐       ┌─────────────────┐
-│                     │       │    SCD4x        │
-│  GPIO 27 (SDA) ─────┼───────┼─── SDA          │
-│  GPIO 22 (SCL) ─────┼───────┼─── SCL          │
-│  3.3V ──────────────┼───────┼─── VCC          │
-│  GND ───────────────┼───────┼─── GND          │
-│                     │       └─────────────────┘
-│                     │       ┌─────────────────┐
-│  GPIO 27 (SDA) ─────┼───────┼─── SDA  SGP4x   │
-│  GPIO 22 (SCL) ─────┼───────┼─── SCL          │
-│  3.3V ──────────────┼───────┼─── VCC          │
-│  GND ───────────────┼───────┼─── GND          │
-└─────────────────────┘       └─────────────────┘
-```
+   ```bash
+   esphome run air-quality-monitor.yaml
+   ```
 
-> **Note:** Both sensors share the same I2C bus (different addresses)
+   You can also use the ESPHome Device Builder app in Home Assistant.
 
-## 🚀 Installation
+## Screen model
 
-### 1. Clone the Repository
+CYD boards ship with different screen controllers. This configuration uses the ILI9342
+version.
 
-```bash
-git clone https://github.com/el-bakkali/esphome-air-quality-monitor.git
-cd esphome-air-quality-monitor
-```
+| Screen controller | `model` value |
+|-------------------|---------------|
+| ILI9342 | `esp32-2432S028-9342` |
+| ILI9341, on boards with Micro USB only | `esp32-2432S028` |
+| ST7789V | `esp32-2432S028-7789` |
 
-### 2. Configure Secrets
+If the screen is blank or the colours look wrong, change `model` under `display:`. The other
+two models may also need a different `rotation` under `lvgl:`.
 
-Copy the example secrets file and fill in your credentials:
+## Using the monitor
 
-```bash
-cp secrets.yaml.example secrets.yaml
-```
+<p align="center">
+  <img src="images/main-display.png" alt="The main screen" width="400">
+  <img src="images/home-assistant.png" alt="The monitor's entities in Home Assistant" width="400">
+</p>
 
-Edit `secrets.yaml` with your values:
+| CO2 in parts per million | Screen shows |
+|--------------------------|--------------|
+| Below 800 | GOOD in green |
+| 800 to 1199 | FAIR in amber |
+| 1200 or more | POOR in red. Open a window. |
 
-```yaml
-wifi_ssid: "YourWiFiNetwork"
-wifi_password: "YourWiFiPassword"
-api_encryption_key: "your-32-byte-base64-key"
-ota_password: "your-ota-password"
-ap_password: "fallback-ap-password"
-```
+| VOC index | Number colour |
+|-----------|---------------|
+| 150 or below | Green |
+| Above 150, up to 250 | Amber |
+| Above 250 | Red |
 
-> **Tip:** Generate an API encryption key with:
-> ```bash
-> openssl rand -base64 32
-> ```
+The VOC index compares the air with its recent average. A value of 100 is typical.
 
-### 3. Flash to Device
+- The screen dims to 50% after 60 seconds and turns off after 120 seconds. Touch it to wake it.
+  Change both times in Home Assistant with **Short Idle** and **Long Idle**.
+- Every day at 02:00 the screen shows moving random pixels for 15 minutes to reduce image
+  retention. The **Anti Burn-in** switch starts this by hand.
+- The monitor restarts every Sunday at 04:00.
 
-Using ESPHome CLI:
+## Home Assistant entities
 
-```bash
-esphome run air-quality-monitor.yaml
-```
+| Group | Entities |
+|-------|----------|
+| Readings | CO2, Temperature, Humidity, VOC Index |
+| Controls | Display Backlight, Display Brightness, Short Idle, Long Idle, Anti Burn-in |
+| Maintenance | Restart, Restart (Safe Mode), System Status |
+| Diagnostics | Memory, loop time, uptime, Wi-Fi and device details |
 
-Or via the ESPHome Dashboard in Home Assistant.
+## Adjust the readings
 
-### 4. Calibrate (Optional)
+The SCD4x heats itself and reads warm inside a case. Compare it with a thermometer and change
+`temperature_offset`. The default is 6.0 °C.
 
-**Temperature Offset:** The SCD4x sensor tends to read high due to self-heating. Adjust `temperature_offset` in the YAML (default: 6.0°C).
+If touches land in the wrong place, adjust these values:
 
-**Touchscreen Calibration:** If touch is inaccurate, adjust the calibration values:
 ```yaml
 calibration:
-  x_min: 280    # Adjust these values
+  x_min: 280
   x_max: 3860
   y_min: 340
   y_max: 3860
 ```
 
-## 📊 Understanding the Readings
+## Troubleshooting
 
-### CO2 Levels
-| Level | Range (ppm) | Description |
-|-------|-------------|-------------|
-| 🟢 **GOOD** | < 800 | Excellent air quality |
-| 🟡 **FAIR** | 800 - 1200 | Acceptable, consider ventilation |
-| 🔴 **POOR** | > 1200 | Poor air quality, ventilate immediately |
+| Problem | Fix |
+|---------|-----|
+| Readings stay at `---` | Check that the cable is in CN1 and matches the wiring table. |
+| The screen is blank or the colours are wrong | See [Screen model](#screen-model). |
+| Touch does not respond | Lower `threshold` under `touchscreen:`, then adjust the calibration values. |
+| The status shows `MEM!` | Free memory fell below 30,000 bytes. Restart the monitor and check the logs. |
+| The screen flickers or updates slowly | Lower `buffer_size` to 15%. |
+| The monitor restarts every 15 minutes | Connect it to Home Assistant, or set `reboot_timeout: 0s` under `api:`. |
+| The log reports an unsupported chip revision | Delete the `minimum_chip_revision` line. |
+| The monitor cannot join Wi-Fi | Connect to its `Air-Sensor` hotspot with your `ap_password` and enter new Wi-Fi details. |
 
-### VOC Index
-| Level | Range | Description |
-|-------|-------|-------------|
-| 🟢 **Good** | ≤ 150 | Normal/baseline levels |
-| 🟡 **Moderate** | 150 - 250 | Elevated, check for sources |
-| 🔴 **High** | > 250 | High VOC detected |
+## License and credits
 
-## ⚙️ Configuration
-
-### Key Settings
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `update_interval` | 30s | Sensor polling frequency |
-| `temperature_offset` | 6.0°C | Compensation for sensor self-heating |
-| `altitude_compensation` | 20m | Your altitude above sea level |
-| `timezone` | Europe/London | Your local timezone |
-| `buffer_size` | 25% | LVGL display buffer (optimal for no PSRAM) |
-
-### Display Timeout
-
-The screen dims automatically to save power and reduce burn-in:
-- **60 seconds:** Dims to 50%
-- **5 minutes:** Dims to 20%
-
-Touch the screen to wake it at full brightness.
-
-### Anti Burn-in
-
-A "snow/static" effect runs automatically at 2 AM for 15 minutes to exercise all pixels. You can also trigger it manually via Home Assistant using the **Anti Burn-in** switch.
-
-## 🏠 Home Assistant Entities
-
-Once connected, the following entities are available:
-
-### Sensors
-- `sensor.air_quality_monitor_co2`
-- `sensor.air_quality_monitor_temperature`
-- `sensor.air_quality_monitor_humidity`
-- `sensor.air_quality_monitor_voc_index`
-
-### Controls
-- `light.air_quality_monitor_display_backlight`
-- `number.air_quality_monitor_display_brightness`
-- `switch.air_quality_monitor_anti_burn_in`
-
-### Diagnostics
-- `sensor.air_quality_monitor_free_heap`
-- `sensor.air_quality_monitor_wifi_signal`
-- `sensor.air_quality_monitor_uptime`
-
-## 🔧 Memory Optimization Notes
-
-This configuration is specifically optimized for ESP32 boards **without PSRAM**:
-
-- **LVGL Buffer:** 25% (38KB) — Sweet spot for no-PSRAM devices
-- **Flat Widget Layout:** No nested containers, reduces object overhead
-- **ESP-IDF Optimizations:** Disabled IRAM features save ~15KB
-- **Minimal Logging:** Reduced to WARN level for memory savings
-
-Typical memory usage:
-- **Free Heap:** ~80-100KB available
-- **Largest Block:** ~40-60KB
-- **Loop Time:** <50ms typical
-
-## 🐛 Troubleshooting
-
-### Display shows "MEM!"
-The heap memory dropped below 30KB. This indicates a memory leak or fragmentation. The device will likely need a restart. Check the logs for memory warnings.
-
-### Flickering or slow updates
-- Reduce `buffer_size` to 15% if you see issues
-- Ensure `update_interval: never` is set for the display
-- Check that no unintended animations are running
-
-### Sensors not responding
-- Verify I2C wiring (SDA=GPIO27, SCL=GPIO22)
-- Check sensor addresses aren't conflicting
-- Try reducing I2C frequency to 50kHz
-
-### Touch not working
-- Verify SPI wiring for the XPT2046
-- Adjust `threshold` value (lower = more sensitive)
-- Recalibrate x_min/x_max/y_min/y_max values
-
-## 📝 License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- [ESPHome](https://esphome.io/) — The amazing platform making this possible
-- [LVGL](https://lvgl.io/) — Beautiful graphics library
-- [Cheap Yellow Display Community](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display) — For CYD documentation
-- [Printables Community](https://www.printables.com/) — For the 3D printed case
-
----
-
-<p align="center">
-  Made with ❤️ for cleaner air
-</p>
+This project uses the [MIT license](LICENSE). It is built with [ESPHome](https://esphome.io/)
+and [LVGL](https://lvgl.io/). The display notes come from the
+[Cheap Yellow Display community](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display).
